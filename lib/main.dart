@@ -72,10 +72,13 @@ class ActiveIngredient {
 
   factory ActiveIngredient.fromJson(Map<String, dynamic> json) {
     final rawDoses = Map<String, dynamic>.from(json['doses'] as Map? ?? {});
+
     return ActiveIngredient(
       name: json['name'] as String? ?? '',
       concentration: (json['concentration'] as num?)?.toDouble() ?? 0,
-      doses: rawDoses.map((key, value) => MapEntry(key, (value as num).toDouble())),
+      doses: rawDoses.map(
+        (key, value) => MapEntry(key, (value as num).toDouble()),
+      ),
     );
   }
 }
@@ -84,10 +87,6 @@ class Drug {
   final String name;
   final String route;
   final List<ActiveIngredient> ingredients;
-
-  // Complete product dose:
-  // mL/kg = complete product volume per kg.
-  // mg/kg = dose of the selected reference ingredient.
   final String productDoseUnit;
   final String? referenceIngredientName;
   final Map<String, double> productDoses;
@@ -105,25 +104,34 @@ class Drug {
   Map<String, dynamic> toJson() => {
     'name': name,
     'route': route,
-    'ingredients': ingredients.map((ingredient) => ingredient.toJson()).toList(),
+    'ingredients': ingredients.map((i) => i.toJson()).toList(),
     'productDoseUnit': productDoseUnit,
     'referenceIngredientName': referenceIngredientName,
     'productDoses': productDoses,
   };
 
   factory Drug.fromJson(Map<String, dynamic> json) {
-    final rawIngredients = (json['ingredients'] as List? ?? const []);
-    final rawProductDoses = Map<String, dynamic>.from(json['productDoses'] as Map? ?? {});
+    final rawIngredients = json['ingredients'] as List? ?? [];
+
+    final rawProductDoses = Map<String, dynamic>.from(
+      json['productDoses'] as Map? ?? {},
+    );
+
     return Drug(
       name: json['name'] as String? ?? '',
       route: json['route'] as String? ?? 'Other',
       ingredients: rawIngredients
           .whereType<Map>()
-          .map((item) => ActiveIngredient.fromJson(Map<String, dynamic>.from(item)))
+          .map(
+            (item) =>
+                ActiveIngredient.fromJson(Map<String, dynamic>.from(item)),
+          )
           .toList(),
       productDoseUnit: json['productDoseUnit'] as String? ?? 'mL/kg',
       referenceIngredientName: json['referenceIngredientName'] as String?,
-      productDoses: rawProductDoses.map((key, value) => MapEntry(key, (value as num).toDouble())),
+      productDoses: rawProductDoses.map(
+        (key, value) => MapEntry(key, (value as num).toDouble()),
+      ),
     );
   }
 }
@@ -137,10 +145,13 @@ class DoseCalculator extends StatefulWidget {
 
 class _DoseCalculatorState extends State<DoseCalculator> {
   final List<Drug> drugs = [];
+
   static const String _savedDrugsKey = 'vet_dose_calculator_saved_drugs_v1';
+
   bool _isLoadingDrugs = true;
 
   Drug? selectedDrug;
+
   String animal = 'Cow';
   String calculationMethod = 'product';
 
@@ -160,13 +171,17 @@ class _DoseCalculatorState extends State<DoseCalculator> {
   Future<void> _loadSavedDrugs() async {
     try {
       final preferences = await SharedPreferences.getInstance();
+
       final savedJson = preferences.getString(_savedDrugsKey);
+
       if (savedJson != null && savedJson.isNotEmpty) {
-        final decoded = jsonDecode(savedJson) as List<dynamic>;
+        final decoded = jsonDecode(savedJson) as List;
+
         final loadedDrugs = decoded
             .whereType<Map>()
             .map((item) => Drug.fromJson(Map<String, dynamic>.from(item)))
             .toList();
+
         if (mounted) {
           setState(() {
             drugs
@@ -191,16 +206,17 @@ class _DoseCalculatorState extends State<DoseCalculator> {
   Future<void> _saveDrugs() async {
     try {
       final preferences = await SharedPreferences.getInstance();
+
       final encoded = jsonEncode(drugs.map((drug) => drug.toJson()).toList());
+
       final saved = await preferences.setString(_savedDrugsKey, encoded);
+
       if (!saved && mounted) {
-        showMessage(
-          'Drug was added, but the browser could not save it permanently.',
-        );
+        showMessage('Drug changes could not be saved permanently.');
       }
     } catch (_) {
       if (mounted) {
-        showMessage('Drug was added, but saving failed. Please try again.');
+        showMessage('Saving failed. Please try again.');
       }
     }
   }
@@ -219,6 +235,10 @@ class _DoseCalculatorState extends State<DoseCalculator> {
   }
 
   String formatNumber(double value) => value.toStringAsFixed(3);
+
+  // --------------------------------------------------
+  // CALCULATION
+  // --------------------------------------------------
 
   void calculate() {
     final weight = double.tryParse(weightController.text.trim());
@@ -246,18 +266,26 @@ class _DoseCalculatorState extends State<DoseCalculator> {
             dose <= 0 ||
             ingredient.concentration <= 0) {
           showMessage(
-            'A valid individual dose is missing for $animal '
-            'for ${ingredient.name}.',
+            'A valid individual dose is missing for '
+            '$animal for ${ingredient.name}.',
           );
           return;
         }
 
         final requiredMg = weight * dose;
+
         volumes.add(requiredMg / ingredient.concentration);
       }
 
+      if (volumes.isEmpty) {
+        showMessage('No active ingredients available.');
+        return;
+      }
+
       final minVolume = volumes.reduce((a, b) => a < b ? a : b);
+
       final maxVolume = volumes.reduce((a, b) => a > b ? a : b);
+
       final meanVolume = volumes.reduce((a, b) => a + b) / volumes.length;
 
       final close =
@@ -265,6 +293,7 @@ class _DoseCalculatorState extends State<DoseCalculator> {
 
       setState(() {
         clearResults();
+
         individualVolumes = volumes;
         individualVolumesCompatible = close;
 
@@ -279,7 +308,8 @@ class _DoseCalculatorState extends State<DoseCalculator> {
 
       if (productDose == null || !productDose.isFinite || productDose <= 0) {
         showMessage(
-          'A valid complete product dose has not been entered for $animal.',
+          'A valid complete product dose has not been '
+          'entered for $animal.',
         );
         return;
       }
@@ -303,6 +333,7 @@ class _DoseCalculatorState extends State<DoseCalculator> {
 
       setState(() {
         clearResults();
+
         calculatedVolume = volume;
 
         calculationMessage = drug.productDoseUnit == 'mL/kg'
@@ -313,18 +344,208 @@ class _DoseCalculatorState extends State<DoseCalculator> {
     }
   }
 
-  void showAddDrugDialog() {
-    final nameController = TextEditingController();
+  // --------------------------------------------------
+  // MANAGE ALL SAVED DRUGS
+  // --------------------------------------------------
 
-    String selectedRoute = administrationRoutes.first;
-    String productDoseUnit = 'mL/kg';
-    String? referenceIngredientName;
+  void showManageDrugsDialog() {
+    showDialog(
+      context: context,
+      builder: (dialogContext) {
+        return StatefulBuilder(
+          builder: (context, setDialogState) {
+            return AlertDialog(
+              title: const Text('Manage Saved Drugs'),
+              content: SizedBox(
+                width: 550,
+                child: drugs.isEmpty
+                    ? const Padding(
+                        padding: EdgeInsets.all(20),
+                        child: Text(
+                          'No saved drugs available.\n'
+                          'Use Add New Drug to add a drug.',
+                          textAlign: TextAlign.center,
+                        ),
+                      )
+                    : ListView.builder(
+                        shrinkWrap: true,
+                        itemCount: drugs.length,
+                        itemBuilder: (context, index) {
+                          final drug = drugs[index];
 
-    final ingredientRows = <_IngredientControllers>[_IngredientControllers()];
+                          return Card(
+                            margin: const EdgeInsets.only(bottom: 10),
+                            child: ListTile(
+                              title: Text(
+                                drug.name,
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                              subtitle: Text(
+                                '${drug.route}\n'
+                                '${drug.ingredients.length} active ingredient(s)',
+                              ),
+                              isThreeLine: true,
+                              trailing: Wrap(
+                                spacing: 0,
+                                children: [
+                                  IconButton(
+                                    tooltip: 'Edit Drug',
+                                    icon: const Icon(
+                                      Icons.edit,
+                                      color: Colors.blue,
+                                    ),
+                                    onPressed: () {
+                                      Navigator.pop(dialogContext);
+
+                                      showAddDrugDialog(existingDrug: drug);
+                                    },
+                                  ),
+                                  IconButton(
+                                    tooltip: 'Delete Drug',
+                                    icon: const Icon(
+                                      Icons.delete_outline,
+                                      color: Colors.red,
+                                    ),
+                                    onPressed: () async {
+                                      final confirm = await showDialog<bool>(
+                                        context: context,
+                                        builder: (confirmContext) {
+                                          return AlertDialog(
+                                            title: const Text('Delete Drug?'),
+                                            content: Text(
+                                              'Are you sure you want '
+                                              'to delete ${drug.name}?',
+                                            ),
+                                            actions: [
+                                              TextButton(
+                                                onPressed: () {
+                                                  Navigator.pop(
+                                                    confirmContext,
+                                                    false,
+                                                  );
+                                                },
+                                                child: const Text('Cancel'),
+                                              ),
+                                              FilledButton(
+                                                style: FilledButton.styleFrom(
+                                                  backgroundColor: Colors.red,
+                                                ),
+                                                onPressed: () {
+                                                  Navigator.pop(
+                                                    confirmContext,
+                                                    true,
+                                                  );
+                                                },
+                                                child: const Text('Delete'),
+                                              ),
+                                            ],
+                                          );
+                                        },
+                                      );
+
+                                      if (confirm != true) {
+                                        return;
+                                      }
+
+                                      if (!mounted) return;
+
+                                      setState(() {
+                                        if (selectedDrug == drug) {
+                                          selectedDrug = null;
+                                          clearResults();
+                                        }
+
+                                        drugs.remove(drug);
+                                      });
+
+                                      await _saveDrugs();
+
+                                      if (dialogContext.mounted) {
+                                        setDialogState(() {});
+                                      }
+                                    },
+                                  ),
+                                ],
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () {
+                    Navigator.pop(dialogContext);
+                  },
+                  child: const Text('Close'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+  }
+
+  // --------------------------------------------------
+  // ADD / EDIT DRUG
+  // --------------------------------------------------
+
+  void showAddDrugDialog({Drug? existingDrug}) {
+    final nameController = TextEditingController(
+      text: existingDrug?.name ?? '',
+    );
+
+    String selectedRoute = existingDrug?.route ?? administrationRoutes.first;
+
+    String productDoseUnit = existingDrug?.productDoseUnit ?? 'mL/kg';
+
+    String? referenceIngredientName = existingDrug?.referenceIngredientName;
+
+    final ingredientRows = <_IngredientControllers>[];
+
+    if (existingDrug != null) {
+      for (final ingredient in existingDrug.ingredients) {
+        final row = _IngredientControllers();
+
+        row.name.text = ingredient.name;
+
+        row.concentration.text = ingredient.concentration.toString();
+
+        for (final species in speciesList) {
+          final dose = ingredient.doses[species];
+
+          if (dose != null) {
+            row.doses[species]!.text = dose.toString();
+          }
+        }
+
+        ingredientRows.add(row);
+      }
+    } else {
+      ingredientRows.add(_IngredientControllers());
+    }
 
     final productDoseControllers = {
-      for (final species in speciesList) species: TextEditingController(),
+      for (final species in speciesList)
+        species: TextEditingController(
+          text: existingDrug?.productDoses[species]?.toString() ?? '',
+        ),
     };
+
+    void disposeControllers() {
+      nameController.dispose();
+
+      for (final row in ingredientRows) {
+        row.dispose();
+      }
+
+      for (final controller in productDoseControllers.values) {
+        controller.dispose();
+      }
+    }
 
     showDialog(
       context: context,
@@ -332,20 +553,12 @@ class _DoseCalculatorState extends State<DoseCalculator> {
       builder: (dialogContext) {
         return StatefulBuilder(
           builder: (context, setDialogState) {
-            void disposeControllers() {
-              nameController.dispose();
-
-              for (final row in ingredientRows) {
-                row.dispose();
-              }
-
-              for (final controller in productDoseControllers.values) {
-                controller.dispose();
-              }
-            }
-
             return AlertDialog(
-              title: const Text('Add Veterinary Drug'),
+              title: Text(
+                existingDrug == null
+                    ? 'Add Veterinary Drug'
+                    : 'Edit Veterinary Drug',
+              ),
               content: SizedBox(
                 width: 600,
                 child: SingleChildScrollView(
@@ -608,9 +821,10 @@ class _DoseCalculatorState extends State<DoseCalculator> {
                       const SizedBox(height: 8),
 
                       const Text(
-                        'Leave a species dose blank if you do not have '
-                        'a verified dose for that species. The calculator '
-                        'will not calculate a dose for a blank entry.',
+                        'Leave a species dose blank if you do not '
+                        'have a verified dose for that species. '
+                        'The calculator will not calculate a dose '
+                        'for a blank entry.',
                         style: TextStyle(fontSize: 12, color: Colors.black54),
                       ),
                     ],
@@ -640,6 +854,7 @@ class _DoseCalculatorState extends State<DoseCalculator> {
 
                     for (final row in ingredientRows) {
                       final ingredientName = row.name.text.trim();
+
                       final concentration = double.tryParse(
                         row.concentration.text.trim(),
                       );
@@ -720,8 +935,8 @@ class _DoseCalculatorState extends State<DoseCalculator> {
 
                       if (dose == null || !dose.isFinite || dose <= 0) {
                         showMessage(
-                          'Enter a valid positive product dose for '
-                          '$species or leave it blank.',
+                          'Enter a valid positive product dose '
+                          'for $species or leave it blank.',
                         );
                         return;
                       }
@@ -734,22 +949,43 @@ class _DoseCalculatorState extends State<DoseCalculator> {
                       route: selectedRoute,
                       ingredients: ingredients,
                       productDoseUnit: productDoseUnit,
-                      referenceIngredientName: referenceIngredientName,
+                      referenceIngredientName: productDoseUnit == 'mg/kg'
+                          ? referenceIngredientName
+                          : null,
                       productDoses: productDoses,
                     );
 
                     setState(() {
-                      drugs.add(newDrug);
-                      selectedDrug = newDrug;
+                      if (existingDrug == null) {
+                        drugs.add(newDrug);
+                      } else {
+                        final index = drugs.indexOf(existingDrug);
+
+                        if (index != -1) {
+                          drugs[index] = newDrug;
+                        }
+
+                        if (selectedDrug == existingDrug) {
+                          selectedDrug = newDrug;
+                        }
+                      }
+
                       clearResults();
                     });
 
                     await _saveDrugs();
+
                     if (!mounted) return;
-                    Navigator.pop(dialogContext);
+
+                    if (dialogContext.mounted) {
+                      Navigator.pop(dialogContext);
+                    }
+
                     disposeControllers();
                   },
-                  child: const Text('Save Drug'),
+                  child: Text(
+                    existingDrug == null ? 'Save Drug' : 'Update Drug',
+                  ),
                 ),
               ],
             );
@@ -759,11 +995,19 @@ class _DoseCalculatorState extends State<DoseCalculator> {
     );
   }
 
+  // --------------------------------------------------
+  // DISPOSE
+  // --------------------------------------------------
+
   @override
   void dispose() {
     weightController.dispose();
     super.dispose();
   }
+
+  // --------------------------------------------------
+  // MAIN SCREEN
+  // --------------------------------------------------
 
   @override
   Widget build(BuildContext context) {
@@ -775,6 +1019,11 @@ class _DoseCalculatorState extends State<DoseCalculator> {
         backgroundColor: Colors.teal,
         foregroundColor: Colors.white,
         actions: [
+          IconButton(
+            onPressed: showManageDrugsDialog,
+            icon: const Icon(Icons.medication_outlined),
+            tooltip: 'Manage Saved Drugs',
+          ),
           IconButton(
             onPressed: showAddDrugDialog,
             icon: const Icon(Icons.add),
@@ -991,6 +1240,7 @@ class _DoseCalculatorState extends State<DoseCalculator> {
               style: FilledButton.styleFrom(padding: const EdgeInsets.all(15)),
             ),
 
+            // INDIVIDUAL CALCULATION RESULT
             if (individualVolumes != null && drug != null) ...[
               const SizedBox(height: 18),
 
@@ -1021,8 +1271,11 @@ class _DoseCalculatorState extends State<DoseCalculator> {
 
                       ...List.generate(drug.ingredients.length, (index) {
                         final ingredient = drug.ingredients[index];
+
                         final dose = ingredient.doses[animal]!;
+
                         final weight = double.parse(weightController.text);
+
                         final mg = weight * dose;
 
                         return Padding(
@@ -1036,7 +1289,10 @@ class _DoseCalculatorState extends State<DoseCalculator> {
                                   fontWeight: FontWeight.w600,
                                 ),
                               ),
-                              Text('Required amount: ${formatNumber(mg)} mg'),
+                              Text(
+                                'Required amount: '
+                                '${formatNumber(mg)} mg',
+                              ),
                               Text(
                                 'Calculated volume: '
                                 '${formatNumber(individualVolumes![index])} mL',
@@ -1064,6 +1320,7 @@ class _DoseCalculatorState extends State<DoseCalculator> {
               ),
             ],
 
+            // PRODUCT CALCULATION RESULT
             if (calculationMethod == 'product' &&
                 calculatedVolume != null &&
                 drug != null) ...[
@@ -1112,6 +1369,7 @@ class _DoseCalculatorState extends State<DoseCalculator> {
 
                       ...drug.ingredients.map((ingredient) {
                         final mg = calculatedVolume! * ingredient.concentration;
+
                         final weight = double.parse(
                           weightController.text.trim(),
                         );
@@ -1144,6 +1402,14 @@ class _DoseCalculatorState extends State<DoseCalculator> {
             const SizedBox(height: 18),
 
             OutlinedButton.icon(
+              onPressed: showManageDrugsDialog,
+              icon: const Icon(Icons.settings),
+              label: const Text('Manage All Saved Drugs'),
+            ),
+
+            const SizedBox(height: 10),
+
+            OutlinedButton.icon(
               onPressed: showAddDrugDialog,
               icon: const Icon(Icons.add),
               label: const Text('Add New Drug'),
@@ -1169,6 +1435,10 @@ class _DoseCalculatorState extends State<DoseCalculator> {
   }
 }
 
+// --------------------------------------------------
+// INGREDIENT CONTROLLERS
+// --------------------------------------------------
+
 class _IngredientControllers {
   final name = TextEditingController();
   final concentration = TextEditingController();
@@ -1186,5 +1456,3 @@ class _IngredientControllers {
     }
   }
 }
-
-
