@@ -1,6 +1,10 @@
-import 'package:flutter/material.dart';
+import 'dart:convert';
 
-void main() {
+import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
   runApp(const VetDoseApp());
 }
 
@@ -59,6 +63,21 @@ class ActiveIngredient {
     required this.concentration,
     required Map<String, double> doses,
   }) : doses = Map.unmodifiable(doses);
+
+  Map<String, dynamic> toJson() => {
+    'name': name,
+    'concentration': concentration,
+    'doses': doses,
+  };
+
+  factory ActiveIngredient.fromJson(Map<String, dynamic> json) {
+    final rawDoses = Map<String, dynamic>.from(json['doses'] as Map? ?? {});
+    return ActiveIngredient(
+      name: json['name'] as String? ?? '',
+      concentration: (json['concentration'] as num?)?.toDouble() ?? 0,
+      doses: rawDoses.map((key, value) => MapEntry(key, (value as num).toDouble())),
+    );
+  }
 }
 
 class Drug {
@@ -82,6 +101,31 @@ class Drug {
     required Map<String, double> productDoses,
   }) : ingredients = List.unmodifiable(ingredients),
        productDoses = Map.unmodifiable(productDoses);
+
+  Map<String, dynamic> toJson() => {
+    'name': name,
+    'route': route,
+    'ingredients': ingredients.map((ingredient) => ingredient.toJson()).toList(),
+    'productDoseUnit': productDoseUnit,
+    'referenceIngredientName': referenceIngredientName,
+    'productDoses': productDoses,
+  };
+
+  factory Drug.fromJson(Map<String, dynamic> json) {
+    final rawIngredients = (json['ingredients'] as List? ?? const []);
+    final rawProductDoses = Map<String, dynamic>.from(json['productDoses'] as Map? ?? {});
+    return Drug(
+      name: json['name'] as String? ?? '',
+      route: json['route'] as String? ?? 'Other',
+      ingredients: rawIngredients
+          .whereType<Map>()
+          .map((item) => ActiveIngredient.fromJson(Map<String, dynamic>.from(item)))
+          .toList(),
+      productDoseUnit: json['productDoseUnit'] as String? ?? 'mL/kg',
+      referenceIngredientName: json['referenceIngredientName'] as String?,
+      productDoses: rawProductDoses.map((key, value) => MapEntry(key, (value as num).toDouble())),
+    );
+  }
 }
 
 class DoseCalculator extends StatefulWidget {
@@ -93,6 +137,8 @@ class DoseCalculator extends StatefulWidget {
 
 class _DoseCalculatorState extends State<DoseCalculator> {
   final List<Drug> drugs = [];
+  static const String _savedDrugsKey = 'vet_dose_calculator_saved_drugs_v1';
+  bool _isLoadingDrugs = true;
 
   Drug? selectedDrug;
   String animal = 'Cow';
@@ -104,6 +150,60 @@ class _DoseCalculatorState extends State<DoseCalculator> {
   List<double>? individualVolumes;
   bool? individualVolumesCompatible;
   String? calculationMessage;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadSavedDrugs();
+  }
+
+  Future<void> _loadSavedDrugs() async {
+    try {
+      final preferences = await SharedPreferences.getInstance();
+      final savedJson = preferences.getString(_savedDrugsKey);
+      if (savedJson != null && savedJson.isNotEmpty) {
+        final decoded = jsonDecode(savedJson) as List<dynamic>;
+        final loadedDrugs = decoded
+            .whereType<Map>()
+            .map((item) => Drug.fromJson(Map<String, dynamic>.from(item)))
+            .toList();
+        if (mounted) {
+          setState(() {
+            drugs
+              ..clear()
+              ..addAll(loadedDrugs);
+          });
+        }
+      }
+    } catch (_) {
+      if (mounted) {
+        showMessage(
+          'Could not load saved drugs. Your saved data may be damaged.',
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _isLoadingDrugs = false);
+      }
+    }
+  }
+
+  Future<void> _saveDrugs() async {
+    try {
+      final preferences = await SharedPreferences.getInstance();
+      final encoded = jsonEncode(drugs.map((drug) => drug.toJson()).toList());
+      final saved = await preferences.setString(_savedDrugsKey, encoded);
+      if (!saved && mounted) {
+        showMessage(
+          'Drug was added, but the browser could not save it permanently.',
+        );
+      }
+    } catch (_) {
+      if (mounted) {
+        showMessage('Drug was added, but saving failed. Please try again.');
+      }
+    }
+  }
 
   void showMessage(String message) {
     ScaffoldMessenger.of(
@@ -528,7 +628,7 @@ class _DoseCalculatorState extends State<DoseCalculator> {
                 ),
 
                 FilledButton(
-                  onPressed: () {
+                  onPressed: () async {
                     final drugName = nameController.text.trim();
 
                     if (drugName.isEmpty) {
@@ -644,6 +744,8 @@ class _DoseCalculatorState extends State<DoseCalculator> {
                       clearResults();
                     });
 
+                    await _saveDrugs();
+                    if (!mounted) return;
                     Navigator.pop(dialogContext);
                     disposeControllers();
                   },
@@ -712,6 +814,12 @@ class _DoseCalculatorState extends State<DoseCalculator> {
             ),
 
             const SizedBox(height: 16),
+
+            if (_isLoadingDrugs)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 8),
+                child: LinearProgressIndicator(),
+              ),
 
             DropdownButtonFormField<Drug>(
               value: drug,
